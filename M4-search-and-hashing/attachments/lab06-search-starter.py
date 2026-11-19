@@ -28,10 +28,15 @@ def linear_search(a: list[int], key: int) -> tuple[int, int]:
     """Линейный поиск первого вхождения key.
 
     Возвращает (индекс первого вхождения или -1, число сравнений ключей).
-    Ожидаемая сложность: TODO (обосновать в отчёте).
+    Ожидаемая сложность: O(n)
     """
     # TODO: реализовать проход слева направо со счётчиком сравнений
-    raise NotImplementedError
+    comparisons = 0
+    for i, x in enumerate(a):
+        comparisons += 1
+        if x == key:
+            return i, comparisons
+    return -1, comparisons
 
 
 def binary_search(a: list[int], key: int) -> tuple[int, int]:
@@ -40,11 +45,23 @@ def binary_search(a: list[int], key: int) -> tuple[int, int]:
     Возвращает (индекс любого вхождения или -1, число сравнений ключей).
     Аккуратно поддерживайте инвариант обеих границ lo и hi: искомый элемент,
     если он есть, всегда лежит в текущем отрезке; цикл обязан завершаться.
-    Ожидаемая сложность: TODO.
+    Ожидаемая сложность: O(log n)
     """
     # TODO: реализовать через инвариант границ lo <= hi (или lo < hi — но
     # TODO: тогда согласовать вычисление mid и сужение отрезка!)
-    raise NotImplementedError
+    comparisons = 0
+    lo, hi = 0, len(a) - 1
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        comparisons += 1
+        if a[mid] == key:
+            return mid, comparisons
+        comparisons += 1
+        if a[mid] < key:
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    return -1, comparisons
 
 
 def interpolation_search(a: list[int], key: int) -> tuple[int, int]:
@@ -53,10 +70,31 @@ def interpolation_search(a: list[int], key: int) -> tuple[int, int]:
     Возвращает (индекс любого вхождения или -1, число сравнений ключей).
     Позиция зонда: mid = lo + (key - a[lo]) * (hi - lo) // (a[hi] - a[lo]).
     Обязательно защититься от деления на ноль при a[hi] == a[lo] и от выхода
-    key за пределы [a[lo], a[hi]]. Средняя сложность на равномерных данных: TODO.
+    key за пределы [a[lo], a[hi]]. Средняя сложность на равномерных данных:
+     O(log log n) в среднем на равномерных данных; худший случай — O(n).
     """
     # TODO: реализовать с зондом по формуле интерполяции и счётчиком сравнений
-    raise NotImplementedError
+    comparisons = 0
+    lo, hi = 0, len(a) - 1
+    while lo <= hi:
+        comparisons += 1
+        if key < a[lo]:
+            break
+        comparisons += 1
+        if key > a[hi]:
+            break
+        if a[hi] == a[lo]:
+            return lo, comparisons
+        mid = lo + (key - a[lo]) * (hi - lo) // (a[hi] - a[lo])
+        comparisons += 1
+        if a[mid] == key:
+            return mid, comparisons
+        comparisons += 1
+        if a[mid] < key:
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    return -1, comparisons
 
 
 # ---------------------------------------------------------------------------
@@ -186,6 +224,70 @@ def run_benchmarks(seed: int) -> None:
     # TODO: (matplotlib, отдельно для каждого распределения) и включить в отчёт;
     # TODO: объяснить, когда интерполяционный поиск превосходит бинарный
     # TODO: и на каких данных он деградирует к O(n).
+    import math
+
+    rng = random.Random(seed)
+    results: dict[str, dict[tuple[str, bool], tuple[list, list, list]]] = {}
+    for distribution in ("uniform", "exponential"):
+        results[distribution] = {}
+        for n in SIZES:
+            a = make_dataset(n, distribution, rng)
+            for present in (True, False):
+                keys = pick_keys(a, rng, N_KEYS, present)
+                for name, fn in ALGORITHMS:
+                    if name == "linear" and n > 30_000:
+                        continue
+                    xs, cs, ts = results[distribution].setdefault(
+                        (name, present), ([], [], []))
+                    xs.append(n)
+                    cs.append(mean_comparisons(fn, a, keys))
+                    ts.append(bench(fn, a, keys))
+
+    print("\nТеоретические оценки для сравнения:")
+    print(f"{'n':>8} {'log2(n)':>8} {'log2(log2(n))':>14}")
+    for n in SIZES:
+        print(f"{n:>8} {math.log2(n):>8.2f} {math.log2(math.log2(n)):>14.2f}")
+
+    print("\nИнтерполяционный против бинарного (среднее число сравнений, ключ есть):")
+    print(f"{'n':>8} {'uniform: bin':>13} {'interp':>8} {'exp: bin':>10} {'interp':>8}")
+    for i, n in enumerate(SIZES):
+        u_b = results["uniform"][("binary", True)][1][i]
+        u_i = results["uniform"][("interpolation", True)][1][i]
+        e_b = results["exponential"][("binary", True)][1][i]
+        e_i = results["exponential"][("interpolation", True)][1][i]
+        print(f"{n:>8} {u_b:>13.1f} {u_i:>8.1f} {e_b:>10.1f} {e_i:>8.1f}")
+
+    try:
+        import matplotlib  # pylint: disable=import-outside-toplevel
+        matplotlib.use("Agg")  # рисовать в файл, без окна
+        import matplotlib.pyplot as plt  # pylint: disable=import-outside-toplevel
+    except ImportError:
+        print("\nmatplotlib не установлен — графики не построены (pip install matplotlib)")
+        return
+
+    titles = {"uniform": "равномерное", "exponential": "экспоненциальное"}
+    for distribution, data in results.items():
+        fig, (ax_c, ax_t) = plt.subplots(1, 2, figsize=(13, 5), dpi=130)
+        for (name, present), (xs, cs, ts) in data.items():
+            style = "-" if present else "--"
+            label = f"{name} (ключ {'есть' if present else 'нет'})"
+            ax_c.plot(xs, cs, style, marker="o", label=label)
+            ax_t.plot(xs, ts, style, marker="o", label=label)
+        ax_c.set_title(f"Среднее число сравнений от n ({titles[distribution]})")
+        ax_c.set_ylabel("сравнений на один поиск")
+        ax_t.set_title(f"Время от n ({titles[distribution]})")
+        ax_t.set_ylabel(f"время {N_KEYS} поисков, с (медиана из {REPEATS})")
+        for ax in (ax_c, ax_t):
+            ax.set_xscale("log")
+            ax.set_yscale("log")
+            ax.set_xlabel("n — размер массива")
+            ax.grid(True, which="both", alpha=0.3)
+            ax.legend(fontsize=8)
+        fig.suptitle(f"Поиск в отсортированном массиве, seed {seed}")
+        fig.tight_layout()
+        fig.savefig(f"graph_{distribution}.png")
+        plt.close(fig)
+    print("\nГрафики сохранены: graph_uniform.png, graph_exponential.png")
 
 
 def main() -> None:
