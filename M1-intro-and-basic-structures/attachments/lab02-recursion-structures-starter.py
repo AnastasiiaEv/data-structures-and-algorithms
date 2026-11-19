@@ -26,29 +26,43 @@ CALLS = {"fib_naive": 0, "fib_memo": 0}  # счётчики рекурсивны
 
 
 def factorial(n: int) -> int:
-    """Факториал n >= 0 рекурсивно. Ожидаемая сложность: TODO (обосновать в отчёте)."""
-    # TODO: базовое условие + рекурсивный переход
-    raise NotImplementedError
+    """Факториал n >= 0 рекурсивно. Ожидаемая сложность: O(n)"""
+    if n == 0:
+        return 1
+    return n * factorial(n-1)
+
 
 
 def fib_naive(n: int) -> int:
     """n-е число Фибоначчи наивной рекурсией; увеличивает CALLS["fib_naive"].
 
-    Ожидаемая сложность: TODO (экспоненциальная — показать счётчиком вызовов).
+    Ожидаемая сложность: O(2**n) (экспоненциальная — показать счётчиком вызовов).
     """
     CALLS["fib_naive"] += 1
-    # TODO: F(0)=0, F(1)=1, далее F(n)=F(n-1)+F(n-2)
-    raise NotImplementedError
+    if n == 0:
+        return 0
+    elif n == 1:
+        return 1
+    else:
+        return fib_naive(n - 1) + fib_naive(n - 2)
 
 
 def fib_memo(n: int, memo: dict[int, int] | None = None) -> int:
     """n-е число Фибоначчи с мемоизацией; увеличивает CALLS["fib_memo"].
 
-    Ожидаемая сложность: TODO (линейная — сравнить счётчики в отчёте).
+    Ожидаемая сложность: O(n) (линейная — сравнить счётчики в отчёте).
     """
     CALLS["fib_memo"] += 1
-    # TODO: словарь memo передаётся по рекурсии; повторные подзадачи не пересчитываются
-    raise NotImplementedError
+    if memo is None:
+        memo = {}
+    if n == 0:
+        return 0
+    if n == 1:
+        return 1
+    if n in memo:
+        return memo[n]
+    memo[n] = fib_memo(n - 1, memo) + fib_memo(n - 2, memo)
+    return memo[n]
 
 
 def hanoi(n: int, src: str = "A", dst: str = "C", aux: str = "B") -> int:
@@ -56,8 +70,12 @@ def hanoi(n: int, src: str = "A", dst: str = "C", aux: str = "B") -> int:
 
     Проверка в self_check: число перемещений равно 2**n - 1.
     """
-    # TODO: базовое условие n == 0; иначе перенести n-1 на aux, 1 на dst, n-1 на dst
-    raise NotImplementedError
+    if n == 0:
+        return 0
+    moves = hanoi(n-1, src, aux, dst)
+    moves += 1
+    moves += hanoi(n-1, aux, dst, src)
+    return moves
 
 
 # ---------------------------------------------------------------------------
@@ -79,6 +97,7 @@ class DynamicArray:
         self._capacity = self.INITIAL_CAPACITY
         self._size = 0
         self._buffer: list = [None] * self._capacity  # «сырая» память
+        self._copies = 0
 
     def __len__(self) -> int:
         return self._size
@@ -87,28 +106,53 @@ class DynamicArray:
     def capacity(self) -> int:
         return self._capacity
 
+    @property
+    def copies(self) -> int:
+        return self._copies
+
     def _grow(self) -> None:
         """Увеличить ёмкость в 2 раза и скопировать элементы в новый буфер."""
-        # TODO: выделить новый буфер размера 2 * capacity, перенести _size элементов
-        raise NotImplementedError
+        new_capacity = self._capacity * 2
+        new_buffer = [None] * new_capacity
+        for i in range(self._size):
+            new_buffer[i] = self._buffer[i]
+        self._copies += self._size
+        self._capacity = new_capacity
+        self._buffer = new_buffer
 
     def append(self, value) -> None:
         """Добавить элемент в конец; при size == capacity сначала вызвать _grow.
 
-        Амортизированная сложность: TODO (обосновать методом учёта в отчёте).
+        Амортизированная сложность: O(1).
         """
-        # TODO: рост при необходимости, запись в ячейку _buffer[_size], инкремент _size
-        raise NotImplementedError
+        if self._size == self._capacity:
+            self._grow()
+        self._buffer[self._size] = value
+        self._size += 1
 
     def get(self, index: int):
         """Вернуть элемент по индексу 0 <= index < size; иначе IndexError."""
-        # TODO: проверка границ + чтение из буфера
-        raise NotImplementedError
+        if 0 <= index < self._size:
+            return self._buffer[index]
+        else:
+            raise IndexError("Индекс вне диапазона")
 
     def set(self, index: int, value) -> None:
         """Записать элемент по индексу 0 <= index < size; иначе IndexError."""
         # TODO: проверка границ + запись в буфер
-        raise NotImplementedError
+        if 0 <= index < self._size:
+            self._buffer[index] = value
+        else:
+            raise IndexError("Индекс вне диапазона")
+
+    def pop(self):
+        """Удалить последний. O(1)."""
+        if self._size == 0:
+            raise IndexError("Массив пуст")
+        self._size -= 1
+        value = self._buffer[self._size]
+        self._buffer[self._size] = None
+        return value
 
 
 # ---------------------------------------------------------------------------
@@ -128,17 +172,19 @@ class Stack:
     def push(self, value) -> None:
         """Положить элемент на вершину. Амортизированная сложность: TODO."""
         # TODO: делегировать DynamicArray.append
-        raise NotImplementedError
+        self._data.append(value)
 
     def pop(self):
         """Снять элемент с вершины; для пустого стека — IndexError."""
         # TODO: прочитать последний элемент, уменьшить размер
-        raise NotImplementedError
+        return self._data.pop()
 
     def peek(self):
         """Вернуть вершину без удаления; для пустого стека — IndexError."""
         # TODO
-        raise NotImplementedError
+        if len(self._data) == 0:
+            raise IndexError("Стек пуст")
+        return self._data.get(len(self._data) - 1)
 
 
 class _Node:
@@ -170,22 +216,55 @@ class Deque:
     def push_front(self, value) -> None:
         """Добавить элемент в начало. Сложность: TODO."""
         # TODO: создать узел, перевязать ссылки head (учесть пустой дек)
-        raise NotImplementedError
+        new_node = _Node(value)
+        new_node.next = self._head
+        if self._head:
+            self._head.prev = new_node
+        else:
+            self._tail = new_node
+        self._head = new_node
+        self._size += 1
 
     def push_back(self, value) -> None:
         """Добавить элемент в конец. Сложность: TODO."""
         # TODO: симметрично push_front для tail
-        raise NotImplementedError
+        new_node = _Node(value)
+        new_node.prev = self._tail
+        if self._tail:
+            self._tail.next = new_node
+        else:
+            self._head = new_node
+        self._tail = new_node
+        self._size += 1
+
 
     def pop_front(self):
         """Извлечь элемент из начала; для пустого дека — IndexError."""
         # TODO: учесть переход к пустому деку (tail тоже обнуляется)
-        raise NotImplementedError
+        if self._size == 0:
+            raise IndexError("Дек пуст")
+        value = self._head.value
+        self._head = self._head.next
+        if self._head:
+            self._head.prev = None
+        else:
+            self._tail = None
+        self._size -= 1
+        return value
 
     def pop_back(self):
         """Извлечь элемент из конца; для пустого дека — IndexError."""
         # TODO
-        raise NotImplementedError
+        if self._size == 0:
+            raise IndexError("дек пуст")
+        value = self._tail.value
+        self._tail = self._tail.prev
+        if self._tail:
+            self._tail.next = None
+        else:
+            self._head = None
+        self._size -= 1
+        return value
 
 
 # ---------------------------------------------------------------------------
@@ -287,11 +366,28 @@ def inserts_front_deque(n: int) -> None:
     for i in range(n):
         d.appendleft(i)
 
+def inserts_front_my_deque(n: int) -> None:
+    """n вставок в начало своего Deque."""
+    d = Deque()
+    for i in range(n):
+        d.push_front(i)
+
 
 def run_benchmarks(seed: int) -> None:
     """Средняя стоимость append и сравнение вставки в начало list/deque."""
     rng = random.Random(seed)
     _ = rng.random()  # данные варианта фиксируются seed (см. reproducibility.md)
+
+    print("\nСравнение числа вызовов fib_naive и fib_memo:")
+    print(f"{'n':>5} {'fib_naive':>12} {'fib_memo':>12}")
+    print("-" * 35)
+    for n in [5, 10, 15, 20, 25, 30]:
+        CALLS["fib_naive"] = 0
+        CALLS["fib_memo"] = 0
+        fib_naive(n)
+        fib_memo(n)
+        print(f"{n:>5} {CALLS['fib_naive']:>12} {CALLS['fib_memo']:>12}")
+
     print("\nСредняя стоимость append (DynamicArray), демонстрация амортизированной O(1):")
     for n in SIZES:
         t = bench(appends_dynamic_array, n)
@@ -304,8 +400,53 @@ def run_benchmarks(seed: int) -> None:
         t_deque = bench(inserts_front_deque, n)
         print(f"  n={n:>7}  list={t_list:.6f} c  deque={t_deque:.6f} c")
     # TODO: снять аналогичные замеры для push_front своего Deque;
+
+    print("\nВставка в начало своего Deque.push_front:")
+    for n in SIZES:
+        if n > 30_000:
+            continue
+        t_my = bench(inserts_front_my_deque, n)
+        print(f"  n={n:>7}  Deque={t_my:.6f} c")
     # TODO: построить график t/n от n для append и включить его в отчёт;
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        ns, ratios = [], []
+        for n in SIZES:
+            t = bench(appends_dynamic_array, n)
+            ns.append(n)
+            ratios.append(t / n)
+        plt.figure(figsize=(7, 5))
+        plt.plot(ns, ratios, marker="o")
+        plt.axhline(y=3 * min(ratios), color="r", linestyle="--",
+                    label="граница 3 (амортизированно)")
+        plt.xlabel("n")
+        plt.ylabel("t / n")
+        plt.title("Средняя стоимость append (амортизированная)")
+        plt.grid(True)
+        plt.legend()
+        plt.savefig("lab02_append_amortized.png", dpi=150)
+        print("\nГрафик сохранён: lab02_append_amortized.png")
+    except ImportError:
+        print("\nmatplotlib не установлен — график пропущен")
+
     # TODO: провести амортизированный анализ push_back методом учёта (в отчёте).
+def amortized_analysis() -> None:
+    """Метод учёта для append (см. лекцию 2, слайд 16)."""
+    print("\n=== Амортизированный анализ append (метод учёта) ===")
+    n = 100_000
+    arr = DynamicArray()
+    for i in range(n):
+        arr.append(i)
+    print(f"  Всего append: {n}")
+    print(f"  Всего копирований (copies): {arr.copies}")
+    print(f"  Копирований на 1 append: {arr.copies / n:.4f}")
+    print(f"  Ёмкость: {arr.capacity}, размер: {len(arr)}")
+    print("  Плата 3 монеты за append: 1 на запись, 2 в копилку")
+    print("  При расширении m -> 2m копируется m элементов,")
+    print("  оплачивается из копилки → копилка ≥ 0")
+    print("  ⇒ любые n операций стоят ≤ 3n ⇒ O(1) амортизированно")
 
 
 def main() -> None:
@@ -316,6 +457,7 @@ def main() -> None:
     random.seed(seed)
     self_check()
     run_benchmarks(seed)
+    amortized_analysis()
 
 
 if __name__ == "__main__":
