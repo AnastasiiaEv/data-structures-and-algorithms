@@ -31,7 +31,10 @@ def poly_hash(key: str, mod: int) -> int:
     распределение ключей по бакетам (обосновать в отчёте).
     """
     # TODO: реализовать по схеме Горнера, беря остаток на каждом шаге
-    raise NotImplementedError
+    h = 0
+    for ch in key:
+        h = (h * P + ord(ch)) % mod
+    return h
 
 
 def bad_hash(key: str, mod: int) -> int:
@@ -81,21 +84,39 @@ class HashTable:
         """Вставить пару или обновить значение существующего ключа.
 
         После вставки нового ключа при load_factor > max_load_factor
-        вызвать _rehash(). Средняя сложность: TODO (обосновать в отчёте).
+        вызвать _rehash(). Средняя сложность: O(1 + α).
         """
         # TODO: найти ключ в своей цепочке; обновить либо добавить пару,
         # TODO: увеличить _size и при необходимости выполнить _rehash()
-        raise NotImplementedError
+        bucket = self._buckets[self._bucket_index(key)]
+        for i, (k, _) in enumerate(bucket):
+            if k == key:
+                bucket[i] = (key, value)
+                return
+        bucket.append((key, value))
+        self._size += 1
+        if self.load_factor > self._max_load_factor:
+            self._rehash()
 
     def get(self, key: str, default: object = None) -> object:
         """Вернуть значение по ключу или default, если ключа нет."""
         # TODO: просмотреть цепочку бакета ключа
-        raise NotImplementedError
+        bucket = self._buckets[self._bucket_index(key)]
+        for k, value in bucket:
+            if k == key:
+                return value
+        return default
 
     def delete(self, key: str) -> None:
         """Удалить ключ; если ключа нет — возбудить KeyError."""
         # TODO: удалить пару из цепочки, уменьшить _size
-        raise NotImplementedError
+        bucket = self._buckets[self._bucket_index(key)]
+        for i, (k, _) in enumerate(bucket):
+            if k == key:
+                del bucket[i]
+                self._size -= 1
+                return
+        raise KeyError(key)
 
     def __len__(self) -> int:
         return self._size
@@ -103,7 +124,11 @@ class HashTable:
     def _rehash(self) -> None:
         """Удвоить число бакетов и заново распределить все пары."""
         # TODO: создать новые бакеты и переложить пары по новым индексам
-        raise NotImplementedError
+        old_buckets = self._buckets
+        self._buckets = [[] for _ in range(2 * len(old_buckets))]
+        for bucket in old_buckets:
+            for key, value in bucket:
+                self._buckets[self._bucket_index(key)].append((key, value))
 
     def chain_lengths(self) -> list[int]:
         """Длины всех цепочек — сырьё для гистограммы."""
@@ -200,6 +225,24 @@ def chain_length_experiment(seed: int, n_keys: int = 2000, capacity: int = 512) 
               f"пустых бакетов = {lengths.count(0)} из {capacity}")
         # TODO: построить гистограмму длин цепочек (matplotlib) и включить в отчёт;
         # TODO: объяснить различие распределений качеством хеш-функций.
+        try:
+            import matplotlib
+            matplotlib.use("Agg")
+            import matplotlib.pyplot as plt
+        except ImportError:
+            print("matplotlib не установлен — гистограмма не построена")
+            continue
+        fig, ax = plt.subplots(figsize=(10, 5), dpi=130)
+        ax.hist(lengths, bins=range(max(lengths) + 2), align="left", rwidth=0.8)
+        ax.set_title(f"Длины цепочек: {name}, seed {seed}")
+        ax.set_xlabel("Длина цепочки")
+        ax.set_ylabel("Число бакетов")
+        ax.grid(True, axis="y", alpha=0.3)
+        fig.tight_layout()
+        fig.savefig(f"lab08_{name}.png")
+        plt.close(fig)
+    print("poly_hash учитывает все символы, bad_hash — только первый.")
+    print("При плохом хеше много пустых бакетов и длинных цепочек.")
 
 
 # ---------------------------------------------------------------------------
@@ -251,6 +294,85 @@ def run_benchmarks(seed: int) -> None:
     # TODO: аналогично замерить put; построить график «время от α»;
     # TODO: в отчёте объяснить рост времени с α и разрыв с dict
     #       (реализация на C, открытая адресация, кэширование хешей).
+    rng = random.Random(seed)
+    get_table, get_dict, put_table, put_dict = [], [], [], []
+    print("\nсреднее время put (вставка новых ключей), мкс/операция:")
+    for alpha in ALPHAS:
+        n = int(CAPACITY * alpha)
+        keys = random_keys(rng, n)
+        table = HashTable(capacity=CAPACITY, max_load_factor=float("inf"))
+        etalon = {}
+        for key in keys:
+            table.put(key, 0)
+            etalon[key] = 0
+        probes = [rng.choice(keys) for _ in range(N_PROBES)]
+
+        def probe_table() -> None:
+            for key in probes:
+                table.get(key)
+
+        def probe_dict() -> None:
+            for key in probes:
+                etalon.get(key)
+
+        get_table.append(bench(probe_table) / N_PROBES * 1e6)
+        get_dict.append(bench(probe_dict) / N_PROBES * 1e6)
+
+        # Новые ключи вставляются в таблицы с одинаковой начальной загрузкой.
+        new_keys = random_keys(random.Random(seed + n), N_PROBES)
+        new_keys = [key for key in new_keys if key not in etalon]
+        # Подготовка и восстановление таблицы не входят в замер.
+        times_table, times_dict = [], []
+        for repeat in range(REPEATS + 1):
+            table = HashTable(capacity=CAPACITY, max_load_factor=float("inf"))
+            etalon = {}
+            for key in keys:
+                table.put(key, 0)
+                etalon[key] = 0
+            t0 = time.perf_counter()
+            for key in new_keys:
+                table.put(key, 0)
+            elapsed_table = time.perf_counter() - t0
+            t0 = time.perf_counter()
+            for key in new_keys:
+                etalon[key] = 0
+            elapsed_dict = time.perf_counter() - t0
+            if repeat > 0:
+                times_table.append(elapsed_table)
+                times_dict.append(elapsed_dict)
+        t_table = statistics.median(times_table) / len(new_keys) * 1e6
+        t_dict = statistics.median(times_dict) / len(new_keys) * 1e6
+        put_table.append(t_table)
+        put_dict.append(t_dict)
+        print(f"  α={alpha:>4}  HashTable={t_table:8.3f}  dict={t_dict:8.3f}")
+
+    print("\nВыводы:")
+    print("С ростом α цепочки в среднем удлиняются, увеличивая число сравнений.")
+    print("dict реализован на C, использует открытую адресацию и кэширование хешей.")
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except ImportError:
+        print("matplotlib не установлен — график не построен")
+        return
+
+    fig, (ax_g, ax_p) = plt.subplots(1, 2, figsize=(13, 5), dpi=130)
+    for ax, title, ts, ds in [(ax_g, "get", get_table, get_dict),
+                              (ax_p, "put", put_table, put_dict)]:
+        ax.plot(ALPHAS, ts, marker="o", label="HashTable")
+        ax.plot(ALPHAS, ds, marker="o", label="dict")
+        ax.set_title(f"Время {title} от α")
+        ax.set_xlabel("α — коэффициент загрузки")
+        ax.set_ylabel("мкс/операция (медиана)")
+        ax.set_xticks(ALPHAS)
+        ax.grid(True, alpha=0.3)
+        ax.legend()
+    fig.suptitle(f"Хеш-таблица, seed {seed}")
+    fig.tight_layout()
+    fig.savefig("lab08_time.png")
+    plt.close(fig)
+    print("Графики сохранены: lab08_poly_hash.png, lab08_bad_hash.png, lab08_time.png")
 
 
 def main() -> None:

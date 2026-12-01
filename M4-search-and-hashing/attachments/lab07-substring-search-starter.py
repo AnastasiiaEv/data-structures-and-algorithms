@@ -30,33 +30,70 @@ import time
 
 
 def naive_search(text: str, pattern: str) -> tuple[list[int], int]:
-    """Наивный поиск со сдвигом на одну позицию. Ожидаемая сложность: TODO.
+    """Наивный поиск со сдвигом на одну позицию. Ожидаемая сложность: O((n-m+1)*m) в худшем случае.
 
     Эталон для сверки остальных алгоритмов: прост настолько, что в его
     корректности легко убедиться. Считайте каждое сравнение символов.
     """
     # TODO: двойной цикл; прерывать внутренний цикл при первом несовпадении
-    raise NotImplementedError
+    n, m = len(text), len(pattern)
+    occurrences, comparisons = [], 0
+    if not m or m > n:
+        return occurrences, comparisons
+    for i in range(n - m + 1):
+        for j in range(m):
+            comparisons += 1
+            if text[i + j] != pattern[j]:
+                break
+        else:
+            occurrences.append(i)
+    return occurrences, comparisons
 
 
 def prefix_function(pattern: str) -> list[int]:
     """Префикс-функция шаблона: pi[i] — длина наибольшего собственного
     префикса подстроки pattern[:i+1], совпадающего с её суффиксом.
 
-    Ожидаемая сложность построения: TODO (обосновать в отчёте).
+    Ожидаемая сложность построения: O(n).
     """
     # TODO: реализовать за линейное время (переходы по pi при несовпадении)
-    raise NotImplementedError
+    pi = [0] * len(pattern)
+    for i in range(1, len(pattern)):
+        j = pi[i - 1]
+        while j > 0 and pattern[i] != pattern[j]:
+            j = pi[j - 1]
+        if pattern[i] == pattern[j]:
+            j += 1
+        pi[i] = j
+    return pi
 
 
 def kmp_search(text: str, pattern: str) -> tuple[list[int], int]:
-    """Поиск Кнута–Морриса–Пратта. Ожидаемая сложность: TODO.
+    """Поиск Кнута–Морриса–Пратта. Ожидаемая сложность: O(n+m).
 
     После найденного вхождения продолжайте по префикс-функции —
     перекрывающиеся вхождения не должны теряться.
     """
     # TODO: использовать prefix_function; считать сравнения символов
-    raise NotImplementedError
+    n, m = len(text), len(pattern)
+    occurrences, comparisons = [], 0
+    if not m or m > n:
+        return occurrences, comparisons
+    pi = prefix_function(pattern)
+    i = j = 0
+    while i < n:
+        comparisons += 1
+        if text[i] == pattern[j]:
+            i += 1
+            j += 1
+            if j == m:
+                occurrences.append(i - m)
+                j = pi[j - 1]
+        elif j > 0:
+            j = pi[j - 1]
+        else:
+            i += 1
+    return occurrences, comparisons
 
 
 def rabin_karp_search(text: str, pattern: str,
@@ -66,10 +103,30 @@ def rabin_karp_search(text: str, pattern: str,
     Хеш окна пересчитывается за O(1) при сдвиге на один символ.
     При совпадении хешей ОБЯЗАТЕЛЬНА посимвольная проверка окна:
     равенство хешей не гарантирует равенства строк (коллизии).
-    Ожидаемая сложность: TODO (средний и худший случаи).
+    Ожидаемая сложность: O(n+m) в среднем при редких совпадениях, O(n*m) в худшем случае.
     """
     # TODO: хеш шаблона и первого окна; скользящий пересчёт; проверка окна
-    raise NotImplementedError
+    n, m = len(text), len(pattern)
+    occurrences, comparisons = [], 0
+    if not m or m > n:
+        return occurrences, comparisons
+    pattern_hash = window_hash = 0
+    high = pow(base, m - 1, mod)
+    for j in range(m):
+        pattern_hash = (pattern_hash * base + ord(pattern[j])) % mod
+        window_hash = (window_hash * base + ord(text[j])) % mod
+    for i in range(n - m + 1):
+        if pattern_hash == window_hash:
+            for j in range(m):
+                comparisons += 1
+                if text[i + j] != pattern[j]:
+                    break
+            else:
+                occurrences.append(i)
+        if i < n - m:
+            window_hash = ((window_hash - ord(text[i]) * high) * base
+                           + ord(text[i + m])) % mod
+    return occurrences, comparisons
 
 
 def bad_char_table(pattern: str) -> dict[str, int]:
@@ -77,7 +134,10 @@ def bad_char_table(pattern: str) -> dict[str, int]:
     последнего вхождения в pattern. Используется Бойером–Муром для сдвига.
     """
     # TODO: один проход по шаблону
-    raise NotImplementedError
+    table = {}
+    for i, char in enumerate(pattern):
+        table[char] = i
+    return table
 
 
 def boyer_moore_search(text: str, pattern: str) -> tuple[list[int], int]:
@@ -86,10 +146,46 @@ def boyer_moore_search(text: str, pattern: str) -> tuple[list[int], int]:
 
     Эвристика хорошего суффикса — дополнительное требование уровня «10»
     рубрики; добавьте её отдельной таблицей и берите максимум сдвигов.
-    Ожидаемая сложность: TODO (средний и худший случаи).
+    Ожидаемая сложность: O(n*m) в худшем случае; в благоприятном случае O(m+n/m).
     """
     # TODO: использовать bad_char_table; считать сравнения символов
-    raise NotImplementedError
+    n, m = len(text), len(pattern)
+    occurrences, comparisons = [], 0
+    if not m or m > n:
+        return occurrences, comparisons
+    table = bad_char_table(pattern)
+    shift = [0] * (m + 1)
+    border = [0] * (m + 1)
+    i, j = m, m + 1
+    border[i] = j
+    while i > 0:
+        while j <= m and pattern[i - 1] != pattern[j - 1]:
+            if shift[j] == 0:
+                shift[j] = j - i
+            j = border[j]
+        i -= 1
+        j -= 1
+        border[i] = j
+    j = border[0]
+    for i in range(m + 1):
+        if shift[i] == 0:
+            shift[i] = j
+        if i == j:
+            j = border[j]
+    i = 0
+    while i <= n - m:
+        j = m - 1
+        while j >= 0:
+            comparisons += 1
+            if text[i + j] != pattern[j]:
+                break
+            j -= 1
+        if j < 0:
+            occurrences.append(i)
+            i += shift[0]
+        else:
+            i += max(1, j - table.get(text[i + j], -1), shift[j + 1])
+    return occurrences, comparisons
 
 
 # ---------------------------------------------------------------------------
@@ -229,11 +325,66 @@ def run_benchmarks(seed: int) -> None:
                 t = bench(search, sample, pattern)
                 print(f"  {name:<12} вхождений = {len(occurrences):>5}  "
                       f"сравнений = {comparisons:>10}  t = {t:.6f} c")
-    # TODO: свести результаты в таблицы/графики (сравнения и время
-    #       в зависимости от длины шаблона и типа текста);
-    # TODO: сопоставить наблюдения с теоретическими оценками и написать
-    #       отчёт о применимости: когда выбирать КМП, Рабина–Карпа,
-    #       Бойера–Мура (размер алфавита, длина шаблона, характер текста).
+    rng = random.Random(seed)
+    texts = {
+        "малый алфавит (ab)": make_small_alphabet_text(rng, TEXT_SIZE),
+        "естественно-подобный": make_natural_text(rng, TEXT_SIZE),
+    }
+    results = {}
+    for text_name, text in texts.items():
+        results[text_name] = {}
+        for m in PATTERN_LENGTHS:
+            start = rng.randrange(0, len(text) - m + 1)
+            pattern = text[start:start + m]
+            sample = plant_pattern(rng, text, pattern, 5)
+            for name, search in algorithms:
+                occurrences, comparisons = search(sample, pattern)
+                t = bench(search, sample, pattern)
+                results[text_name].setdefault(name, []).append((m, comparisons, t))
+
+    print("\nСравнение с теоретическими оценками:")
+    for text_name, data in results.items():
+        print(f"\n{text_name}:")
+        for i, m in enumerate(PATTERN_LENGTHS):
+            best_c = min(data, key=lambda name: data[name][i][1])
+            best_t = min(data, key=lambda name: data[name][i][2])
+            print(f"  m={m}: меньше сравнений — {best_c}, быстрее — {best_t}")
+            print(f"  O(n+m): {TEXT_SIZE + m}; O(n*m): {TEXT_SIZE * m}")
+    print("\nВыводы о применимости:")
+    print("КМП: O(n+m), подходит для малого алфавита и повторяющихся символов.")
+    print("Рабин–Карп: O(n+m) при редких совпадениях хешей, иначе до O(n*m).")
+    print("Мало сравнений не всегда означает малое время: вычисляются хеши.")
+    print("Бойер–Мур: выгоден на длинных шаблонах и большом алфавите, где сдвиги больше.")
+    print("При частых совпадениях возможна деградация до O(n*m).")
+
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except ImportError:
+        print("\nmatplotlib не установлен — графики не построены")
+        return
+
+    for i, (text_name, data) in enumerate(results.items(), 1):
+        fig, (ax_c, ax_t) = plt.subplots(1, 2, figsize=(13, 5), dpi=130)
+        for name, points in data.items():
+            ms, cs, ts = zip(*points)
+            ax_c.plot(ms, cs, marker="o", label=name)
+            ax_t.plot(ms, ts, marker="o", label=name)
+        ax_c.set_title("Число сравнений")
+        ax_c.set_ylabel("сравнения символов")
+        ax_t.set_title("Время поиска")
+        ax_t.set_ylabel("время, с (медиана)")
+        for ax in (ax_c, ax_t):
+            ax.set_xlabel("m — длина шаблона")
+            ax.set_xticks(PATTERN_LENGTHS)
+            ax.grid(True, alpha=0.3)
+            ax.legend()
+        fig.suptitle(f"{text_name}, seed {seed}")
+        fig.tight_layout()
+        fig.savefig(f"lab07_graph_{i}.png")
+        plt.close(fig)
+    print("\nГрафики сохранены: lab07_graph_1.png, lab07_graph_2.png")
 
 
 def main() -> None:
