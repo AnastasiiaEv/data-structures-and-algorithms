@@ -41,7 +41,22 @@ def insert_iter(root: Node | None, key: int) -> Node:
     Дубликаты игнорируются (ключи в эксперименте уникальны).
     """
     # TODO: спуститься от корня циклом до свободной позиции и подвесить узел
-    raise NotImplementedError
+    if root is None:
+        return Node(key)
+    node = root
+    while True:
+        if key == node.key:
+            return root
+        if key < node.key:
+            if node.left is None:
+                node.left = Node(key)
+                return root
+            node = node.left
+        else:
+            if node.right is None:
+                node.right = Node(key)
+                return root
+            node = node.right
 
 
 def build_bst(keys: list[int]) -> Node | None:
@@ -64,31 +79,75 @@ def tree_height(root: Node | None) -> int:
     (обход в ширину или в глубину с явным стеком/очередью).
     """
     # TODO: реализовать итеративный обход с отслеживанием глубины
-    raise NotImplementedError
+    if root is None:
+        return -1
+    height = 0
+    stack = [(root, 0)]
+    while stack:
+        node, depth = stack.pop()
+        height = max(height, depth)
+        if node.left is not None:
+            stack.append((node.left, depth + 1))
+        if node.right is not None:
+            stack.append((node.right, depth + 1))
+    return height
 
 
 def sum_depths(root: Node | None) -> int:
     """Сумма глубин всех узлов (глубина корня — 0). Итеративно."""
     # TODO: обойти дерево, накапливая глубину каждого узла
-    raise NotImplementedError
+    if root is None:
+        return 0
+    total = 0
+    stack = [(root, 0)]
+    while stack:
+        node, depth = stack.pop()
+        total += depth
+        if node.left is not None:
+            stack.append((node.left, depth + 1))
+        if node.right is not None:
+            stack.append((node.right, depth + 1))
+    return total
 
 
 def count_nodes(root: Node | None) -> int:
     """Число узлов дерева. Итеративно."""
     # TODO: реализовать подсчёт узлов
-    raise NotImplementedError
+    if root is None:
+        return 0
+    count = 0
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        count += 1
+        if node.left is not None:
+            stack.append(node.left)
+        if node.right is not None:
+            stack.append(node.right)
+    return count
 
 
 def avg_depth(root: Node | None) -> float:
     """Средняя глубина узла: sum_depths / count_nodes (0.0 для пустого)."""
     # TODO: выразить через sum_depths и count_nodes, обработать пустое дерево
-    raise NotImplementedError
+    count = count_nodes(root)
+    return sum_depths(root) / count if count else 0.0
 
 
 def inorder_keys(root: Node | None) -> list[int]:
     """Ключи in-order-обхода (итеративно, с явным стеком) — для верификации."""
     # TODO: реализовать итеративный in-order
-    raise NotImplementedError
+    result = []
+    stack = []
+    node = root
+    while stack or node is not None:
+        while node is not None:
+            stack.append(node)
+            node = node.left
+        node = stack.pop()
+        result.append(node.key)
+        node = node.right
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -178,11 +237,57 @@ def run_experiment(seed: int) -> None:
               f"{avg_depth(root_ord):>8.1f} {math.log2(n):>8.1f}")
         # TODO: замерить bench_search для обоих деревьев на одинаковых
         #       запросах и включить сравнение времени в отчёт
+        if n == SIZES[0]:
+            heights_rand, heights_ord = [], []
+            depths_rand, depths_ord = [], []
+            search_rand, search_ord = [], []
+        heights_rand.append(tree_height(root_rand))
+        heights_ord.append(tree_height(root_ord))
+        depths_rand.append(avg_depth(root_rand))
+        depths_ord.append(avg_depth(root_ord))
+        # Отдельный генератор не меняет последовательность ключей эксперимента.
+        query_rng = random.Random(seed + n)
+        queries = [query_rng.randint(1, n) for _ in range(100)]
+        search_rand.append(bench_search(root_rand, queries))
+        search_ord.append(bench_search(root_ord, queries))
     # TODO: построить графики h(n) для обоих потоков на фоне log2(n) и n
     #       (matplotlib) и включить их в отчёт
+    import matplotlib.pyplot as plt
+    print("\nВремя поиска 100 одинаковых запросов, с (медиана):")
+    print(f"{'n':>7} {'случайный':>12} {'упорядоч.':>12}")
+    for n, t_rand, t_ord in zip(SIZES, search_rand, search_ord):
+        print(f"{n:>7} {t_rand:>12.6f} {t_ord:>12.6f}")
+
+    for values_rand, values_ord, label, filename in (
+            (heights_rand, heights_ord, "Высота", "dz02_height.png"),
+            (depths_rand, depths_ord, "Средняя глубина", "dz02_depth.png"),
+    ):
+        plt.figure()
+        plt.plot(SIZES, values_rand, "o-", label="Случайный поток")
+        plt.plot(SIZES, values_ord, "o-", label="Упорядоченный поток")
+        plt.plot(SIZES, [math.log2(n) for n in SIZES], "--", label="log2(n)")
+        plt.plot(SIZES, SIZES, "--", label="n")
+        plt.xscale("log")
+        plt.yscale("log")
+        plt.xlabel("n")
+        plt.ylabel(label)
+        plt.title(f"{label} BST, seed {seed}")
+        plt.legend()
+        plt.grid(True)
+        plt.tight_layout()
+        plt.savefig(filename, dpi=150)
+        plt.close()
+    print("Графики сохранены: dz02_height.png, dz02_depth.png")
     # TODO: в отчёте объяснить деградацию операций до O(n), привести справку
     #       об AVL (высота <= 1.44*log2(n), цена балансировки) и
     #       вывод-рекомендацию о выборе структуры
+    print("\nВыводы:")
+    print("Упорядоченный поток: h = n - 1, средняя глубина = (n - 1) / 2.")
+    print("Дерево вырождается в список; insert/search/delete требуют O(n).")
+    print("Случайный BST: ожидаемая высота O(log n).")
+    print("AVL: высота O(log n), оценка около 1.44 * log2(n) с точностью до константы.")
+    print("Балансировка: баланс-факторы, повороты, дополнительная память и время.")
+    print("BST подходит для случайных потоков; AVL — для гарантии O(log n).")
 
 
 def main() -> None:

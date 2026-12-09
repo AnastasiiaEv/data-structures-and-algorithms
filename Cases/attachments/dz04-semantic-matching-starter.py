@@ -51,19 +51,24 @@ def make_clustered_vectors(rng: random.Random, count: int, dim: int = DIM,
 
 
 def cosine_similarity(u: Vector, v: Vector) -> float:
-    """Косинусная близость ненулевых векторов u и v. Сложность: TODO (обосновать)."""
+    """Косинусная близость ненулевых векторов u и v. Сложность: O(d)."""
     # TODO: скалярное произведение / произведение норм
-    raise NotImplementedError
+    dot = math.fsum(x * y for x, y in zip(u, v))
+    norm_u = math.sqrt(math.fsum(x * x for x in u))
+    norm_v = math.sqrt(math.fsum(y * y for y in v))
+    return dot / (norm_u * norm_v)
 
 
 def exact_top_k(query: Vector, base: list[Vector], k: int) -> list[int]:
     """Линейный скан: индексы k ближайших к query векторов base.
 
     Порядок — по убыванию косинусной близости; при равенстве — меньший индекс.
-    Если k больше размера базы — вернуть все индексы. Сложность: TODO.
+    Если k больше размера базы — вернуть все индексы. Сложность: O(Nd + N log N).
     """
     # TODO: один проход по базе + отбор k лучших
-    raise NotImplementedError
+    scores = [(cosine_similarity(query, v), i) for i, v in enumerate(base)]
+    scores.sort(key=lambda pair: (-pair[0], pair[1]))
+    return [i for _, i in scores[:max(0, k)]]
 
 
 # ---------------------------------------------------------------------------
@@ -75,7 +80,7 @@ def exact_top_k(query: Vector, base: list[Vector], k: int) -> list[int]:
 def random_hyperplanes(m: int, dim: int, rng: random.Random) -> list[Vector]:
     """m случайных гиперплоскостей: нормали размерности dim (гауссовы координаты)."""
     # TODO: сгенерировать m векторов-нормалей через rng.gauss
-    raise NotImplementedError
+    return [[rng.gauss(0.0, 1.0) for _ in range(dim)] for _ in range(m)]
 
 
 def lsh_signature(v: Vector, planes: list[Vector]) -> int:
@@ -85,7 +90,11 @@ def lsh_signature(v: Vector, planes: list[Vector]) -> int:
     неотрицательно, иначе 0. Подпись не зависит от масштаба вектора.
     """
     # TODO: собрать биты знаков скалярных произведений в одно целое
-    raise NotImplementedError
+    signature = 0
+    for i, plane in enumerate(planes):
+        if sum(x * y for x, y in zip(v, plane)) >= 0:
+            signature |= 1 << i
+    return signature
 
 
 class BucketHashTable:
@@ -103,17 +112,25 @@ class BucketHashTable:
     def _slot_index(self, signature: int) -> int:
         """Номер слота для подписи (хеш-функция). Сложность: TODO."""
         # TODO: например, остаток от деления на число слотов
-        raise NotImplementedError
+        return signature % len(self._slots)
 
     def add(self, signature: int, index: int) -> None:
         """Добавить индекс вектора в бакет его подписи. Сложность: TODO."""
         # TODO: найти в цепочке слота пару с этой подписью или создать новую
-        raise NotImplementedError
+        chain = self._slots[self._slot_index(signature)]
+        for key, indices in chain:
+            if key == signature:
+                indices.append(index)
+                return
+        chain.append((signature, [index]))
 
     def get(self, signature: int) -> list[int]:
         """Список индексов бакета подписи; пустой список, если бакета нет."""
         # TODO: пройти по цепочке слота
-        raise NotImplementedError
+        for key, indices in self._slots[self._slot_index(signature)]:
+            if key == signature:
+                return indices
+        return []
 
 
 def lsh_top_k(query: Vector, base: list[Vector], k: int,
@@ -121,16 +138,18 @@ def lsh_top_k(query: Vector, base: list[Vector], k: int,
     """Приближённый поиск: кандидаты — бакет подписи запроса, далее точный отбор.
 
     Если кандидатов меньше k — вернуть всех найденных (recall@k это учтёт).
-    Сложность запроса: TODO (через ожидаемый размер бакета).
+    Сложность запроса: O(md + alpha + Bd + B log B).
     """
     # TODO: подпись запроса -> кандидаты из table -> exact_top_k по кандидатам
-    raise NotImplementedError
+    candidates = sorted(table.get(lsh_signature(query, planes)))
+    local_ids = exact_top_k(query, [base[i] for i in candidates], k)
+    return [candidates[i] for i in local_ids]
 
 
 def recall_at_k(exact_ids: list[int], approx_ids: list[int]) -> float:
     """Доля точных top-k ответов, найденных приближённым поиском (0.0–1.0)."""
     # TODO: |пересечение| / |точный ответ|
-    raise NotImplementedError
+    return len(set(exact_ids) & set(approx_ids)) / len(exact_ids) if exact_ids else 0.0
 
 
 # ---------------------------------------------------------------------------
@@ -245,11 +264,129 @@ def run_experiment(seed: int) -> None:
     # TODO: повторить эксперимент на данных своего варианта
     #       (python scripts/generate_data.py --variant N --only embeddings)
     #       и подтвердить корректность точного поиска на файле эталонных соответствий;
+    import csv
+    import json
+    from pathlib import Path
+
+    data_dir = Path(__file__).resolve().parents[2] / "data" / "generated"
+    if not data_dir.exists():
+        data_dir = Path("data/generated")
+    paths = [data_dir / name for name in (
+        "embeddings_vacancies.csv", "embeddings_resumes.csv",
+        "embeddings_ground_truth.json")]
+    if not all(path.exists() for path in paths):
+        print("Нет данных варианта. Выполните generate_data.py --only embeddings.")
+        return
+
+    def read_vectors(path):
+        with path.open(encoding="utf-8-sig", newline="") as f:
+            dialect = csv.Sniffer().sniff(f.read(4096), delimiters=";,\t")
+            f.seek(0)
+            rows = csv.DictReader(f, dialect=dialect)
+            ids, vectors = [], []
+            for row in rows:
+                fields = list(row)
+                id_field = next((name for name in fields if name.lower() in
+                                 ("id", "resume_id", "vacancy_id")), fields[0])
+                ids.append(str(row[id_field]))
+                vector_field = next((name for name in fields if name.lower() in
+                                     ("vector", "embedding", "embeddings")), None)
+                if vector_field:
+                    raw = row[vector_field].strip()
+                    try:
+                        vector = [float(x) for x in json.loads(raw)]
+                    except (ValueError, TypeError):
+                        vector = [float(x) for x in raw.strip("[]").replace(",", " ").split()]
+                else:
+                    coordinates = [name for name in fields if name != id_field and
+                                   re_coordinate(name)]
+                    if not coordinates:
+                        raise ValueError(f"Неизвестный формат координат: {fields}")
+                    vector = [float(row[name]) for name in coordinates]
+                vectors.append(vector)
+        return ids, vectors
+
+    def re_coordinate(name):
+        import re
+        return re.fullmatch(r"(?:x|v|d|e|dim|emb|f|coord)?_?\d+", name.lower()) is not None
+
+    vacancy_ids, vacancies = read_vectors(paths[0])
+    resume_ids, resumes = read_vectors(paths[1])
+    if not vacancies or not resumes:
+        raise ValueError("Пустые данные варианта")
+    dim = len(vacancies[0])
+    assert all(len(v) == dim for v in vacancies + resumes)
+    print(f"\nДанные варианта: N={len(vacancies)}, запросов={len(resumes)}, d={dim}")
+    exact_answers = [exact_top_k(q, vacancies, K) for q in resumes]
+    for i in range(min(10, len(resumes))):
+        assert exact_answers[i] == _reference_top_k(resumes[i], vacancies, K)
+    print("Сверка точного поиска с эталонным алгоритмом: OK")
+    with paths[2].open(encoding="utf-8") as f:
+        truth = json.load(f)
+    if isinstance(truth, dict):
+        for name in ("matches", "ground_truth", "relevant", "relevance", "answers", "relevant_vacancies",
+                     "resume_to_vacancies"):
+            if name in truth:
+                truth = truth[name]
+                break
+    if isinstance(truth, list):
+        truth = {str(row["resume_id"]): next(row[name] for name in
+                                             ("vacancy_ids", "relevant_vacancies", "relevant_vacancy_ids", "matches",
+                                              "relevant") if name in row)
+                 for row in truth}
+    relevance = []
+    for rid, answer in zip(resume_ids, exact_answers):
+        if isinstance(truth, dict) and rid in truth:
+            expected = truth[rid]
+            if isinstance(expected, dict):
+                expected = next((expected[name] for name in
+                                 ("vacancy_ids", "relevant_vacancies", "relevant_vacancy_ids", "matches", "relevant") if
+                                 name in expected), [])
+            if isinstance(expected, list) and expected:
+                found = {vacancy_ids[i] for i in answer}
+                relevance.append(len(found & {str(x) for x in expected}) / len(expected))
+    if relevance:
+        print(f"Recall@{K} относительно разметки: {statistics.fmean(relevance):.3f}; запросов: {len(relevance)}")
+    else:
+        print("Формат эталонных соответствий не распознан: проверьте JSON.")
+    t_exact = bench_per_query(lambda q: exact_top_k(q, vacancies, K), resumes)
+    results = [("Точный", t_exact * 1000, 1.0)]
+    rng = random.Random(seed)
+    for m in M_BITS:
+        planes = random_hyperplanes(m, dim, rng)
+        table = BucketHashTable()
+        for j, v in enumerate(vacancies):
+            table.add(lsh_signature(v, planes), j)
+        t_lsh = bench_per_query(lambda q: lsh_top_k(q, vacancies, K, planes, table), resumes)
+        recall = statistics.fmean(recall_at_k(a, lsh_top_k(q, vacancies, K, planes, table))
+                                  for q, a in zip(resumes, exact_answers))
+        results.append((f"m={m}", t_lsh * 1000, recall))
     # TODO: построить таблицу/график «время — recall@K» и включить в отчёт;
+    import matplotlib.pyplot as plt
+    print(f"{'Метод':>12} {'мс/запрос':>12} {'recall@K':>10}")
+    for label, elapsed, recall in results:
+        print(f"{label:>12} {elapsed:12.3f} {recall:10.3f}")
+    plt.figure()
+    for label, elapsed, recall in results:
+        plt.scatter(elapsed, recall, label=label)
+    plt.xlabel("Время запроса, мс")
+    plt.ylabel(f"recall@{K}")
+    plt.legend()
+    plt.grid(True)
+    plt.tight_layout()
+    plt.savefig("dz04_time_recall.png")
+    plt.close()
     # TODO: вывести асимптотику обоих подходов (индекс и запрос), сопоставить
     #       с замерами и сформулировать вывод о применимости;
+    print("Точный поиск: O(Nd + N log N), отдельный индекс не строится.")
+    print("LSH: построение O(Nmd + N(1 + alpha)) в среднем;")
+    print("запрос O(md + alpha + Bd + B log B), B — размер бакета.")
+    print("При равномерных подписях ожидается B = N / 2**m; кластеры нарушают равномерность.")
+    print("Точный поиск обеспечивает полноту; LSH подходит, если потеря полноты допустима.")
     # TODO: добавить обзорный абзац о промышленных объёмах (инвертированные
     #       индексы, HNSW) — без реализации.
+    print("На больших объёмах инвертированные индексы сужают множество кандидатов,")
+    print("а HNSW использует многоуровневый граф для приближённого поиска соседей.")
 
 
 def main() -> None:
