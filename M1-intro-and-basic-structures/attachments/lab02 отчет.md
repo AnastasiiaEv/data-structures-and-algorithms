@@ -160,7 +160,7 @@ self_check: OK
 
 ### Графическое представление результатов
 
-![lab02_append_amortized.png](lab02_append_amortized.png)![Амортизированная стоимость append](../../../../../../Downloads/word-style-reports/lab02_append_amortized.png)
+![lab02_append_amortized.png](lab02_append_amortized.png)![Амортизированная стоимость append](lab02_append_amortized.png)
 
 *Рисунок 1 — Амортизированная стоимость append.*
 
